@@ -5,7 +5,7 @@ on:
   pull_request:
 
 jobs:
-  pytest:
+  unit:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -18,3 +18,22 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: pip install -r requirements-dev.txt
       - run: pytest -q
+
+  socketcan:
+    # The unit suite uses python-can's virtual bus, which never touches the
+    # kernel. This runs the same code over vcan0, the kernel's virtual CAN
+    # driver, through the socketcan backend the Pi uses with a PiCAN2.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Bring up a virtual CAN interface
+        run: |
+          sudo modprobe vcan
+          sudo ip link add dev vcan0 type vcan
+          sudo ip link set up vcan0
+          ip -brief link show vcan0
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q tests_integration -p no:cacheprovider

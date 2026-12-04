@@ -72,8 +72,10 @@ class FakeCar:
             if message is None or message.arbitration_id != OBD_REQUEST_ID:
                 continue
             pid = message.data[2]
-            # Noise first: a frame for a PID nobody asked about.
-            self._send(OBD_RESPONSE_ID, obd_response_frame(0x05, bytes([90])))
+            # Noise first: a frame for a PID nobody asked about. Two data
+            # bytes, the same as an rpm reply, so the length check cannot
+            # stand in for the PID check and hide its removal.
+            self._send(OBD_RESPONSE_ID, obd_response_frame(0x10, bytes([0x01, 0x90])))
             if pid == PID_ENGINE_RPM:
                 self._send(
                     OBD_RESPONSE_ID,
@@ -83,6 +85,10 @@ class FakeCar:
                 self._send(
                     OBD_RESPONSE_ID, obd_response_frame(pid, bytes([self.speed_kph]))
                 )
+
+    def send_raw(self, arbitration_id: int, data: bytes) -> None:
+        """Put an arbitrary frame on the bus, for tests that need a decoy."""
+        self._send(arbitration_id, data)
 
     def broadcast(self, coolant: int = 85, throttle: int = 42, oil_pressure: int = 60):
         self._send(

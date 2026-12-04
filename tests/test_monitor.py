@@ -71,3 +71,25 @@ def test_bus_is_closed_on_the_way_out():
     # python-can marks a shut-down bus, and sending on it must not succeed.
     with pytest.raises(Exception):
         b.send(can.Message(arbitration_id=0x1, data=bytes(8), is_extended_id=False))
+
+
+class TestArbitrationIdFiltering:
+    """The ID filters, which no test reached before.
+
+    This matters on the car: a 0x500 frame passes the mode check whenever
+    the rpm high byte happens to be 0x41, and the PID check whenever the
+    coolant low byte is 0x0C. Without the ID filter it would be read as rpm.
+    """
+
+    def test_a_frame_on_another_id_is_not_read_as_a_reply(self, bus, car):
+        car.rpm = 1500.0
+        # Bytes chosen so this 0x500 frame would pass both the mode and the
+        # PID check: only the ID filter rejects it. It decodes to 1726.0.
+        car.send_raw(0x500, bytes([0x04, 0x41, 0x0C, 0x1A, 0xF8, 0, 0, 0]))
+        assert poll_pid(bus, PID_ENGINE_RPM, timeout=2.0) == 1500.0
+
+    def test_listen_ecu_ignores_obd_traffic(self, bus, car):
+        car.rpm = 6500.0
+        car.send_raw(OBD_RESPONSE_ID, bytes([0x04, 0x41, 0x0C, 0x0F, 0xA0, 0, 0, 0]))
+        car.broadcast(coolant=91, throttle=77, oil_pressure=55)
+        assert next(listen_ecu(bus, timeout=2.0)).coolant_raw == 91

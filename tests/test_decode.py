@@ -100,3 +100,17 @@ class TestEcuBroadcast:
     def test_rejects_a_short_frame(self):
         with pytest.raises(DecodeError, match="need 6"):
             decode_ecu_broadcast(bytes([0xA0, 0x0F, 0x55]))
+
+
+class TestValidationIsActuallyEnforced:
+    """Branches that no test reached, found by deleting them one at a time."""
+
+    def test_a_length_byte_too_small_for_the_data_is_rejected(self):
+        # Declares 1 data byte after mode and PID, then supplies 2.
+        with pytest.raises(DecodeError, match="too small"):
+            decode_engine_rpm(bytes([3, 0x41, 0x0C, 0x0F, 0xA0, 0, 0, 0]))
+
+    def test_a_payload_shorter_than_the_pid_needs_is_rejected(self):
+        # Length says 2 data bytes, the frame carries 1.
+        with pytest.raises(DecodeError, match="truncated"):
+            decode_engine_rpm(bytes([4, 0x41, 0x0C, 0x0F]))

@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import sys
+import time
 from typing import Iterator
 
 import can
@@ -40,6 +41,12 @@ def open_bus(channel: str, interface: str):
         bus.shutdown()
 
 
+DECODERS = {
+    PID_ENGINE_RPM: decode_engine_rpm,
+    PID_VEHICLE_SPEED: decode_vehicle_speed,
+}
+
+
 def poll_pid(bus, pid: int, timeout: float = 1.0):
     """Send one mode 01 request and wait for its matching response.
 
@@ -53,10 +60,16 @@ def poll_pid(bus, pid: int, timeout: float = 1.0):
             is_extended_id=False,
         )
     )
-    decoder = decode_engine_rpm if pid == PID_ENGINE_RPM else decode_vehicle_speed
-    deadline = timeout
-    while deadline > 0:
-        message = bus.recv(timeout=deadline)
+    decoder = DECODERS[pid]
+    # A real bus is never quiet, so waiting for recv() to time out is not a
+    # deadline. This one counts down against the clock: the car's own 0x500
+    # broadcast alone was enough to keep the old loop waiting for ever.
+    deadline = time.monotonic() + timeout
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        message = bus.recv(timeout=remaining)
         if message is None:
             return None
         if message.arbitration_id != OBD_RESPONSE_ID:
@@ -65,7 +78,6 @@ def poll_pid(bus, pid: int, timeout: float = 1.0):
             return decoder(bytes(message.data))
         except DecodeError:
             continue
-    return None
 
 
 def listen_ecu(bus, timeout: float | None = None) -> Iterator:
@@ -107,6 +119,8 @@ def main(argv=None) -> int:
                 seen += 1
                 if args.count and seen >= args.count:
                     break
+            if seen == 0:
+                print("no 0x500 frames seen", file=sys.stderr)
             return 0
 
         pid = PID_ENGINE_RPM if args.mode == "rpm" else PID_VEHICLE_SPEED
